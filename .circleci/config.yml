@@ -1,0 +1,43 @@
+version: 2.1
+
+jobs:
+  shared_sync_ipa:
+    macos:
+      xcode: "26.4.1"
+    resource_class: m4pro.medium
+    steps:
+      - checkout
+      - run:
+          name: Verify Xcode and test shared-library sync
+          command: |
+            set -euo pipefail
+            xcodebuild -version
+            swift --version
+            swift test --disable-sandbox --filter SharedLibrarySyncTests
+          no_output_timeout: 25m
+      - run:
+          name: Compile and package a separate unsigned test IPA
+          command: |
+            set -euo pipefail
+            xcodebuild -project Legado.xcodeproj -scheme Legado -configuration Release \
+              -destination 'generic/platform=iOS' -derivedDataPath DerivedData \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+              PRODUCT_BUNDLE_IDENTIFIER=com.epiboly.legado.sharedsync build
+            app=$(find DerivedData/Build/Products/Release-iphoneos -maxdepth 1 -type d -name '*.app' | head -n 1)
+            test -n "$app"
+            mkdir -p package/Payload artifacts
+            cp -R "$app" package/Payload/
+            (cd package && /usr/bin/zip -qry ../artifacts/Legado-SharedSync-Test.ipa Payload)
+            (cd artifacts && shasum -a 256 Legado-SharedSync-Test.ipa > SHA256SUMS)
+          no_output_timeout: 25m
+      - store_artifacts:
+          path: artifacts
+          destination: shared-sync-ipa
+
+workflows:
+  shared_sync_test:
+    jobs:
+      - shared_sync_ipa:
+          filters:
+            branches:
+              only: circleci-sync-test
