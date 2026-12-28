@@ -57,4 +57,20 @@ struct SharedLibrarySyncTests {
         #expect(!payload.contains("pageAnim"))
         #expect(!payload.contains("private/local.txt"))
     }
+
+    @Test func concurrentEditsApplyMergedResultLocally() throws {
+        let key = "book:test"
+        let initial = [key: #"{"group":4611686018427387904,"enabled":true,"position":10}"#]
+        var first = try SharedLibrarySync.plan(local: initial, state: .init(actor: a), remote: []).state
+        first.baseline = initial
+        var second = try SharedLibrarySync.plan(local: [:], state: .init(actor: b), remote: [first.manifest]).state
+        second.baseline = initial
+        let remote = try SharedLibrarySync.plan(local: [key: #"{"group":4611686018427387904,"enabled":false,"position":10}"#], state: first, remote: []).state
+        let merged = try SharedLibrarySync.plan(local: [key: #"{"group":4611686018427387904,"enabled":true,"position":20}"#], state: second, remote: [remote.manifest])
+        let payload = try #require(merged.incoming[key]?.value)
+        let result = try #require(JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String: Any])
+        #expect(result["enabled"] as? Bool == false)
+        #expect(result["position"] as? Int == 20)
+        #expect((result["group"] as? NSNumber)?.int64Value == 4611686018427387904)
+    }
 }

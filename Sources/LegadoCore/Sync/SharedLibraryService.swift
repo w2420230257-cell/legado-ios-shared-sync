@@ -256,7 +256,11 @@ public actor SharedLibraryService {
         // Save the local baseline and outbound edits before network upload so an
         // interrupted upload can be retried without inventing duplicate edits.
         try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+        #if os(iOS)
         try LibrarySnapshot.encode(plan.state).write(to: stateURL, options: [.atomic, .completeFileProtection])
+        #else
+        try LibrarySnapshot.encode(plan.state).write(to: stateURL, options: .atomic)
+        #endif
         var excludedStateURL = stateURL
         var resourceValues = URLResourceValues(); resourceValues.isExcludedFromBackup = true
         try? excludedStateURL.setResourceValues(resourceValues)
