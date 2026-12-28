@@ -106,7 +106,7 @@ public actor LegadoDatabase {
         _ = try value.validated()
         defer { lastDirectory = nil }
         try transaction {
-            guard try librarySnapshot(legacyRulesURL: legacyRulesURL) == expected else { throw LibraryBackupError.changed }
+            guard try LibrarySnapshot.encode(librarySnapshot(legacyRulesURL: legacyRulesURL)) == LibrarySnapshot.encode(expected) else { throw LibraryBackupError.changed }
             let retainedBooks = Set(value.books.map(\.id))
             for old in expected.books where !retainedBooks.contains(old.id) {
                 try executeBound("DELETE FROM books WHERE book_url = ?", text: old.id)
@@ -121,7 +121,7 @@ public actor LegadoDatabase {
             if value.bookmarks != expected.bookmarks { try replaceBookmarks(value.bookmarks) }
             if value.records != expected.records { try replaceReadRecords(value.records) }
             if value.searchKeywords != expected.searchKeywords { try replaceSearchKeywords(value.searchKeywords) }
-            if value.rssSources != expected.rssSources { try replaceRssSources(value.rssSources) }
+            if try LibrarySnapshot.encode(value.rssSources) != LibrarySnapshot.encode(expected.rssSources) { try replaceRssSources(value.rssSources) }
             if value.rssStars != expected.rssStars { try replaceRssStars(value.rssStars) }
             if value.rssReadRecords != expected.rssReadRecords {
                 try clearRssReadRecords()

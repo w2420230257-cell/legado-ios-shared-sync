@@ -10,6 +10,7 @@ struct WebDAVBackupView: View {
     @EnvironmentObject private var rss: RSSLibraryModel
     @EnvironmentObject private var subscriptions: RuleSubscriptionModel
     @AppStorage("webdavReadingProgress") private var syncProgress = false
+    @AppStorage("sharedLibrarySyncV1") private var syncSharedLibrary = false
     @State private var deletingBackup: WebDAVRemoteBackup?
     @State private var restoreAppearanceID: UUID?
 
@@ -24,6 +25,17 @@ struct WebDAVBackupView: View {
     var body: some View {
         Form {
             automationSection
+            Section {
+                Toggle("共享书库自动双向同步（测试）", isOn: $syncSharedLibrary)
+                Button("立即同步共享书库") {
+                    Task { await coordinator.synchronizeSharedLibrary(force: true,
+                        flushLibraries: waitForWrites, reloadLibraries: reloadAllLibraries) }
+                }
+                .disabled(!syncSharedLibrary || coordinator.isSharedSyncing)
+                if !coordinator.sharedSyncStatus.isEmpty { Text(coordinator.sharedSyncStatus).font(.caption) }
+            } footer: {
+                Text("与定制版安卓阅读共用 WebDAV，同步书架、分组、书源、阅读记录、书签、笔记、净化规则、RSS、订阅和 TXT/EPUB。开启前请保留现有备份。设备排版和字体独立保留。")
+            }
             Section {
                 Toggle("同步单本阅读进度", isOn: $syncProgress)
             } header: { Text("跨设备续读") } footer: {

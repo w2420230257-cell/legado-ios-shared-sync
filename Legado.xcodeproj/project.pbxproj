@@ -193,6 +193,10 @@
 		D81000000000000000000002 /* WebViewChallengePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = D82000000000000000000002 /* WebViewChallengePolicy.swift */; };
 		D81000000000000000000003 /* WebKitSourceExecutor.swift in Sources */ = {isa = PBXBuildFile; fileRef = D82000000000000000000003 /* WebKitSourceExecutor.swift */; };
 		D81000000000000000000005 /* SpeechInterruptionCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = D82000000000000000000005 /* SpeechInterruptionCoordinator.swift */; };
+		FAD100000000000000000001 /* SharedLibrarySync.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAD200000000000000000001 /* SharedLibrarySync.swift */; };
+		FAD100000000000000000002 /* SharedLibraryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAD200000000000000000002 /* SharedLibraryService.swift */; };
+		FAD100000000000000000003 /* SharedLocalBook.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAD200000000000000000003 /* SharedLocalBook.swift */; };
+		FAD100000000000000000004 /* SharedReadingRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAD200000000000000000004 /* SharedReadingRecord.swift */; };
 		D81000000000000000000006 /* WebDAVClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = D82000000000000000000006 /* WebDAVClient.swift */; };
 		D81000000000000000000007 /* WebDAVBackupPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = D82000000000000000000007 /* WebDAVBackupPolicy.swift */; };
 		E91000000000000000000007 /* BackupStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = E92000000000000000000007 /* BackupStorage.swift */; };
@@ -396,6 +400,10 @@
 		D82000000000000000000002 /* WebViewChallengePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebViewChallengePolicy.swift; sourceTree = "<group>"; };
 		D82000000000000000000003 /* WebKitSourceExecutor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebKitSourceExecutor.swift; sourceTree = "<group>"; };
 		D82000000000000000000005 /* SpeechInterruptionCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechInterruptionCoordinator.swift; sourceTree = "<group>"; };
+		FAD200000000000000000001 /* SharedLibrarySync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedLibrarySync.swift; sourceTree = "<group>"; };
+		FAD200000000000000000002 /* SharedLibraryService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedLibraryService.swift; sourceTree = "<group>"; };
+		FAD200000000000000000003 /* SharedLocalBook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedLocalBook.swift; sourceTree = "<group>"; };
+		FAD200000000000000000004 /* SharedReadingRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedReadingRecord.swift; sourceTree = "<group>"; };
 		D82000000000000000000006 /* WebDAVClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebDAVClient.swift; sourceTree = "<group>"; };
 		D82000000000000000000007 /* WebDAVBackupPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebDAVBackupPolicy.swift; sourceTree = "<group>"; };
 		E92000000000000000000007 /* BackupStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupStorage.swift; sourceTree = "<group>"; };
@@ -776,6 +784,10 @@
 		C3000000000000000000000E /* Sync */ = {
 			isa = PBXGroup;
 			children = (
+				FAD200000000000000000001 /* SharedLibrarySync.swift */,
+				FAD200000000000000000002 /* SharedLibraryService.swift */,
+				FAD200000000000000000003 /* SharedLocalBook.swift */,
+				FAD200000000000000000004 /* SharedReadingRecord.swift */,
 				D82000000000000000000006 /* WebDAVClient.swift */,
 				D82000000000000000000007 /* WebDAVBackupPolicy.swift */,
 				E92000000000000000000007 /* BackupStorage.swift */,
@@ -1122,6 +1134,10 @@
 				D81000000000000000000002 /* WebViewChallengePolicy.swift in Sources */,
 				D81000000000000000000003 /* WebKitSourceExecutor.swift in Sources */,
 				D81000000000000000000005 /* SpeechInterruptionCoordinator.swift in Sources */,
+				FAD100000000000000000001 /* SharedLibrarySync.swift in Sources */,
+				FAD100000000000000000002 /* SharedLibraryService.swift in Sources */,
+				FAD100000000000000000003 /* SharedLocalBook.swift in Sources */,
+				FAD100000000000000000004 /* SharedReadingRecord.swift in Sources */,
 				D81000000000000000000006 /* WebDAVClient.swift in Sources */,
 				D81000000000000000000007 /* WebDAVBackupPolicy.swift in Sources */,
 				E91000000000000000000007 /* BackupStorage.swift in Sources */,

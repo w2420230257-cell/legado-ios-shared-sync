@@ -391,7 +391,7 @@ public struct WebDAVClient: Sendable {
         }
     }
 
-    public func listBackups(credentials: WebDAVCredentials) async throws -> [WebDAVRemoteBackup] {
+    public func listBackups(credentials: WebDAVCredentials, fileExtension: String = "legadobackup") async throws -> [WebDAVRemoteBackup] {
         let endpoint = try WebDAVEndpoint(
             serverURL: credentials.serverURL,
             remoteDirectory: credentials.remoteDirectory
@@ -410,7 +410,7 @@ public struct WebDAVClient: Sendable {
             return []
         }
         try validateStatus(response.statusCode, allowed: [200, 207], context: endpoint.directoryURL.path)
-        return try WebDAVPropfindParser.parseBackups(from: response.data)
+        return try WebDAVPropfindParser.parseBackups(from: response.data, fileExtension: fileExtension)
     }
 
     public func upload(

@@ -77,6 +77,7 @@ struct LegadoApp: App {
                     }
                     await ruleSubscriptions.checkAutomaticUpdates(bookSources: sourceLibrary, rssSources: rssLibrary, replaceRules: replaceRuleLibrary)
                     if !ProcessInfo.processInfo.arguments.contains("-uiDemo") {
+                        await syncSharedLibrary(force: true)
                         WebDAVBackupCoordinator.shared.runAutomaticBackupIfDue {
                             await bookLibrary.waitForLibraryWrites()
                             await sourceLibrary.waitForLibraryWrites()
@@ -92,6 +93,13 @@ struct LegadoApp: App {
                     let snapshot = sourceLibrary.sources
                     let origins = Set(bookLibrary.books.map(\.origin))
                     Task { try? await OfflineEditions.shared.activate(sources: snapshot, shelfOrigins: origins) }
+                }
+                .task {
+                    while !Task.isCancelled {
+                        try? await Task.sleep(nanoseconds: 90_000_000_000)
+                        guard !Task.isCancelled else { return }
+                        if scenePhase == .active { await syncSharedLibrary() }
+                    }
                 }
                 .onChange(of: cacheUpdates) { value in
                     Task { await OfflineEditions.shared.configureAutomaticCaching(enabled: value, wifiOnly: wifiOnly) }
@@ -109,8 +117,10 @@ struct LegadoApp: App {
                     if phase == .background {
                         AppDiagnostics.shared.flushBeforeSuspension()
                         Task { await sourceLibrary.inspections.flush() }
+                        Task { await syncSharedLibrary(force: true) }
                     } else if phase == .active {
                         sourceLibrary.inspections.expireIfNeeded()
+                        Task { await syncSharedLibrary(force: true) }
                     }
                     LocalServerController.shared.handleScenePhase(phase)
                 }
@@ -125,6 +135,25 @@ struct LegadoApp: App {
                         ) { incomingBackupURL = $0 }
                     }
                 }
+        }
+    }
+    @MainActor private func syncSharedLibrary(force: Bool = false) async {
+        guard !ProcessInfo.processInfo.arguments.contains("-uiDemo") else { return }
+        await WebDAVBackupCoordinator.shared.synchronizeSharedLibrary(force: force) {
+            await bookLibrary.waitForLibraryWrites()
+            await sourceLibrary.waitForLibraryWrites()
+            await replaceRuleLibrary.waitForLibraryWrites()
+            await readingActivity.waitForLibraryWrites()
+            await rssLibrary.waitForLibraryWrites()
+            await ruleSubscriptions.waitForLibraryWrites()
+        } reloadLibraries: {
+            async let a: Void = bookLibrary.load()
+            async let b: Void = sourceLibrary.load(force: true)
+            async let c: Void = replaceRuleLibrary.load()
+            async let d: Void = readingActivity.load()
+            async let e: Void = rssLibrary.load()
+            async let f: Void = ruleSubscriptions.load()
+            _ = await (a, b, c, d, e, f)
         }
     }
 }

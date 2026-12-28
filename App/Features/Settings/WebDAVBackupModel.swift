@@ -119,6 +119,30 @@ final class WebDAVBackupCoordinator: ObservableObject {
     @Published var statusMessage: String?
     @Published var statusDetail: String?
     @Published var isStatusError = false
+    @Published private(set) var sharedSyncStatus = ""
+    @Published private(set) var isSharedSyncing = false
+    private var lastSharedAttempt: Date?
+
+    func synchronizeSharedLibrary(force: Bool = false,
+        flushLibraries: @escaping @MainActor () async -> Void,
+        reloadLibraries: @escaping @MainActor () async -> Void) async {
+        guard UserDefaults.standard.bool(forKey: "sharedLibrarySyncV1"),
+              settings.provider == .webDAV, !isWorking, !isSharedSyncing,
+              credentials.isConfigured, persistConfiguration() else { return }
+        if !force, let lastSharedAttempt, Date().timeIntervalSince(lastSharedAttempt) < 60 { return }
+        lastSharedAttempt = Date()
+        isSharedSyncing = true
+        sharedSyncStatus = "正在同步共享书库…"
+        defer { isSharedSyncing = false }
+        do {
+            await flushLibraries()
+            let changes = try await SharedLibraryService.shared.synchronize(credentials: credentials)
+            if changes > 0 { await reloadLibraries() }
+            sharedSyncStatus = "同步成功 · " + Date().formatted(date: .omitted, time: .shortened)
+        } catch {
+            sharedSyncStatus = "同步失败：" + error.localizedDescription
+        }
+    }
 
     private let client: WebDAVClient
     private var persistedPassword: String
