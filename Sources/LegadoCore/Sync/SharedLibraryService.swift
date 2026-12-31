@@ -81,7 +81,7 @@ enum SharedLibraryProjection {
                     let old = result.books[oldIndex]
                     book.readConfig = old.readConfig
                     book.remark = old.remark
-                    if old.id == book.id {
+                    if old.id == book.id && old.origin == book.origin && old.tocUrl == book.tocUrl {
                         if old.durChapterTime > book.durChapterTime { book.copyProgress(from: old) }
                         book.lastCheckTime = old.lastCheckTime; book.lastCheckCount = old.lastCheckCount
                         book.syncTime = old.syncTime
@@ -125,7 +125,7 @@ public actor SharedLibraryService {
     public static let shared = SharedLibraryService()
     private let client = WebDAVClient()
     private var running = false
-    private var manifestCache: [String: (String, SharedLibraryManifest)] = [:]
+    private var manifestCache: [String: SharedLibraryCacheEntry] = [:]
     private var cachedAccount: String?
     private static let directory = "LegadoSharedSyncV1"
     private static let maxManifestSize = 64 * 1024 * 1024
@@ -197,44 +197,70 @@ public actor SharedLibraryService {
         let support = LegadoDatabase.defaultURL().deletingLastPathComponent()
         let fingerprint = SHA256.hash(data: Data((credentials.serverURL + "\u{0}" + credentials.username).utf8))
             .map { String(format: "%02x", $0) }.joined()
-        if cachedAccount != fingerprint { manifestCache.removeAll(); cachedAccount = fingerprint }
+        let cacheURL = support.appendingPathComponent("shared-sync-cache-\(fingerprint).json")
+        if cachedAccount != fingerprint {
+            manifestCache = (try? JSONDecoder().decode([String: SharedLibraryCacheEntry].self, from: Data(contentsOf: cacheURL))) ?? [:]
+            cachedAccount = fingerprint
+        }
         let stateURL = support.appendingPathComponent("shared-sync-\(fingerprint).json")
         let state: SharedLibraryState
         if FileManager.default.fileExists(atPath: stateURL.path) {
             state = try JSONDecoder().decode(SharedLibraryState.self, from: Data(contentsOf: stateURL))
         } else { state = SharedLibraryState() }
         try await client.ensureDirectory(credentials: credentials)
-        let files = try await client.listBackups(credentials: credentials, fileExtension: "lgsync")
-        guard files.count <= 30 else { throw LibraryBackupError.tooLarge }
+        let legacyFiles = try await client.listBackups(credentials: credentials, fileExtension: "lgsync")
+        let shardFiles = try await client.listBackups(credentials: credentials, fileExtension: "lgsync2")
+        let files = legacyFiles + shardFiles
+        guard files.count <= 4096 else { throw LibraryBackupError.tooLarge }
         let temporary = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: temporary) }
-        var manifests: [SharedLibraryManifest] = []
-        var nextCache: [String: (String, SharedLibraryManifest)] = [:]
+        var manifests: [String: SharedLibraryManifest] = [:]
+        var nextCache: [String: SharedLibraryCacheEntry] = [:]
         for file in files {
-            guard let uuid = UUID(uuidString: String(file.fileName.dropLast(".lgsync".count))),
-                  file.fileName == uuid.uuidString.lowercased() + ".lgsync", file.sizeBytes <= Self.maxManifestSize else {
+            guard let uuid = UUID(uuidString: String(file.fileName.prefix(36))),
+                  file.fileName.hasPrefix(uuid.uuidString.lowercased()),
+                  file.fileName.range(of: "^[a-z0-9-]+\\.lgsync2?$", options: .regularExpression) != nil,
+                  file.sizeBytes <= Self.maxManifestSize else {
                 throw LibraryBackupError.invalid("invalid shared sync filename")
             }
-            if let etag = file.etag, !etag.isEmpty, let cached = manifestCache[file.fileName], cached.0 == etag {
-                manifests.append(cached.1); nextCache[file.fileName] = cached; continue
+            let strong = file.etag.flatMap { $0.isEmpty || $0.hasPrefix("W/") ? nil : $0 }
+            let now = Date()
+            let etag: String? = strong.map { "etag:\($0):\(file.sizeBytes):\(file.lastModified?.timeIntervalSince1970 ?? 0)" }
+                ?? (file.fileName.hasSuffix(".lgsync") && file.sizeBytes > 0 ? file.lastModified.map { "legacy:\($0.timeIntervalSince1970):\(file.sizeBytes)" } : nil)
+            if let etag, let cached = manifestCache[file.fileName], cached.etag == etag,
+               (strong != nil || (0...86400).contains(now.timeIntervalSince(cached.verifiedAt))),
+               (try? SharedLibrarySync.validateFile(file.fileName, manifest: cached.manifest)) != nil {
+                manifests[file.fileName] = cached.manifest; nextCache[file.fileName] = cached; continue
             }
             let destination = temporary.appendingPathComponent(file.fileName)
             _ = try await client.download(remoteFileName: file.fileName, credentials: credentials, to: destination)
             let data = try Data(contentsOf: destination, options: .mappedIfSafe)
             guard data.count <= Self.maxManifestSize else { throw LibraryBackupError.tooLarge }
             let manifest = try JSONDecoder().decode(SharedLibraryManifest.self, from: data)
-            try manifest.validate()
+            try SharedLibrarySync.validateFile(file.fileName, manifest: manifest)
             guard manifest.actor == uuid.uuidString.lowercased() else { throw LibraryBackupError.invalid("manifest owner mismatch") }
-            manifests.append(manifest)
-            if let etag = file.etag, !etag.isEmpty { nextCache[file.fileName] = (etag, manifest) }
+            manifests[file.fileName] = manifest
+            if let etag { nextCache[file.fileName] = .init(etag: etag, manifest: manifest, verifiedAt: now) }
+        }
+        guard Set(manifests.values.map(\.actor)).count <= 30 else { throw LibraryBackupError.tooLarge }
+        if nextCache != manifestCache {
+            try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+            #if os(iOS)
+            try LibrarySnapshot.encode(nextCache).write(to: cacheURL, options: [.atomic, .completeFileProtection])
+            #else
+            try LibrarySnapshot.encode(nextCache).write(to: cacheURL, options: .atomic)
+            #endif
+            var excludedURL = cacheURL
+            var exclude = URLResourceValues(); exclude.isExcludedFromBackup = true
+            try? excludedURL.setResourceValues(exclude)
         }
         manifestCache = nextCache
         let service = try LibraryBackupService.live()
         let snapshot = try await service.snapshot()
         let localFiles = try SharedLocalBook.collect(snapshot, support: support)
         let values = try SharedLibraryProjection.values(snapshot, localBooks: localFiles)
-        var plan = try SharedLibrarySync.plan(local: values, state: state, remote: manifests)
+        var plan = try SharedLibrarySync.plan(local: values, state: state, remote: Array(manifests.values))
         var target = snapshot
         if !plan.incoming.isEmpty {
             if !state.initialized {
@@ -265,9 +291,10 @@ public actor SharedLibraryService {
         var resourceValues = URLResourceValues(); resourceValues.isExcludedFromBackup = true
         try? excludedStateURL.setResourceValues(resourceValues)
         let manifest = plan.state.manifest
-        if manifests.first(where: { $0.actor == manifest.actor }) != manifest {
+        let pending = SharedLibrarySync.pendingShards(manifest: manifest, remote: manifests)
+        if !pending.isEmpty {
             let existingFiles = Set(try await client.listBackups(credentials: credentials, fileExtension: "lgblob").map(\.fileName))
-            for (key, change) in manifest.records where key.hasPrefix("local:") && !change.deleted {
+            for (key, change) in pending.values.flatMap({ $0.records }) where key.hasPrefix("local:") && !change.deleted {
                 guard let payload = change.value else { throw LibraryBackupError.invalid("missing local attachment") }
                 let value = try JSONDecoder().decode(SharedLocalBook.self, from: Data(payload.utf8))
                 try value.validate()
@@ -278,12 +305,14 @@ public actor SharedLibraryService {
                 try value.verify(staging)
                 try await client.upload(fileURL: staging, remoteFileName: value.filename, credentials: credentials)
             }
-            let data = try LibrarySnapshot.encode(manifest)
-            guard data.count <= Self.maxManifestSize else { throw LibraryBackupError.tooLarge }
-            let name = manifest.actor + ".lgsync"
-            let path = temporary.appendingPathComponent(name)
-            try data.write(to: path, options: .atomic)
-            try await client.upload(fileURL: path, remoteFileName: name, credentials: credentials)
+            for (name, shard) in pending.sorted(by: { $0.key < $1.key }) {
+                try SharedLibrarySync.validateFile(name, manifest: shard)
+                let data = try LibrarySnapshot.encode(shard)
+                guard data.count <= Self.maxManifestSize else { throw LibraryBackupError.tooLarge }
+                let path = temporary.appendingPathComponent(name)
+                try data.write(to: path, options: .atomic)
+                try await client.upload(fileURL: path, remoteFileName: name, credentials: credentials)
+            }
         }
         return plan.incoming.count
     }

@@ -73,4 +73,43 @@ struct SharedLibrarySyncTests {
         #expect(result["position"] as? Int == 20)
         #expect((result["group"] as? NSNumber)?.int64Value == 4611686018427387904)
     }
+    @Test func trafficRegressionExistingLargeShelfOnlyUploadsProgressShard() throws {
+        let key = "book:test"
+        var initial = Dictionary(uniqueKeysWithValues: (0..<1692).map { ("source:s\($0)", "{\"rule\":\"" + String(repeating: "x", count: 7200) + "\"}") })
+        initial[key] = #"{"origin":"a","bookUrl":"a/book","tocUrl":"a/toc","durChapterIndex":10}"#
+        var first = try SharedLibrarySync.plan(local: initial, state: .init(actor: a), remote: []).state
+        first.baseline = initial
+        let legacy = [a + ".lgsync": first.manifest]
+        #expect(SharedLibrarySync.pendingShards(manifest: first.manifest, remote: legacy).isEmpty)
+        var changed = initial
+        changed[key] = #"{"origin":"a","bookUrl":"a/book","tocUrl":"a/toc","durChapterIndex":11}"#
+        let next = try SharedLibrarySync.plan(local: changed, state: first, remote: Array(legacy.values)).state
+        let pending = SharedLibrarySync.pendingShards(manifest: next.manifest, remote: legacy)
+        #expect(pending.count == 1)
+        let shard = try #require(pending.values.first)
+        #expect(Set(shard.records.keys) == Set([key]))
+        #expect(try JSONEncoder().encode(shard).count < 4096)
+        try SharedLibrarySync.validateFile(try #require(pending.keys.first), manifest: shard)
+        let cloud = legacy.merging(pending) { _, new in new }
+        #expect(SharedLibrarySync.pendingShards(manifest: next.manifest, remote: cloud).isEmpty)
+        let received = try SharedLibrarySync.plan(local: [:], state: .init(actor: b), remote: Array(cloud.values))
+        #expect(received.incoming.count == 1693)
+        #expect(received.incoming[key]?.value?.contains("11") == true)
+    }
+
+    @Test func shardDeletionSurvivesLegacyMigrationAndRetry() throws {
+        let key = "source:gone"
+        let data = [key: #"{"bookSourceUrl":"gone"}"#]
+        var first = try SharedLibrarySync.plan(local: data, state: .init(actor: a), remote: []).state
+        first.baseline = data
+        let legacy = [a + ".lgsync": first.manifest]
+        let next = try SharedLibrarySync.plan(local: [:], state: first, remote: Array(legacy.values)).state
+        let pending = SharedLibrarySync.pendingShards(manifest: next.manifest, remote: legacy)
+        #expect(pending.values.first?.records[key]?.deleted == true)
+        let cloud = legacy.merging(pending) { _, new in new }
+        #expect(SharedLibrarySync.pendingShards(manifest: next.manifest, remote: cloud).isEmpty)
+        let received = try SharedLibrarySync.plan(local: data, state: .init(actor: b), remote: Array(cloud.values))
+        #expect(received.incoming[key]?.deleted == true)
+        #expect(SharedLibrarySync.shardName(actor: a, key: key) == a + "-source-1.lgsync2")
+    }
 }

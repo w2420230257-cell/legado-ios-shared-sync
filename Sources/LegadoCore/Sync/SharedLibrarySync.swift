@@ -47,21 +47,73 @@ public struct SharedLibraryState: Codable, Equatable, Sendable {
     }
 }
 
+struct SharedLibraryCacheEntry: Codable, Equatable, Sendable {
+    let etag: String
+    let manifest: SharedLibraryManifest
+    let verifiedAt: Date
+}
+
 public struct SharedLibraryPlan: Sendable {
     public var state: SharedLibraryState
     public let incoming: [String: SharedLibraryRecord]
 }
 
 public enum SharedLibrarySync {
+    private static let shardCategories: Set<String> = ["book", "source", "group", "bookmark", "replace", "rss", "star", "subscription", "record", "local", "memo"]
+
+    // V1 manifests stay readable but are not rewritten. V2 buckets contain
+    // only records changed since V1, with deterministic cross-platform names.
+    static func shardName(actor: String, key: String) -> String {
+        let prefix = String(key.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")
+        let category = shardCategories.contains(prefix) ? prefix : "other"
+        var hash: UInt32 = 0x811c9dc5
+        for byte in key.utf8 { hash = (hash ^ UInt32(byte)) &* 0x01000193 }
+        return "\(actor)-\(category)-\(String(hash & 15, radix: 16)).lgsync2"
+    }
+
+    static func validateFile(_ name: String, manifest: SharedLibraryManifest) throws {
+        try manifest.validate()
+        let valid = name.hasSuffix(".lgsync") ? name == manifest.actor + ".lgsync" :
+            !manifest.records.isEmpty && manifest.records.keys.allSatisfy { shardName(actor: manifest.actor, key: $0) == name }
+        guard valid else { throw LibraryBackupError.invalid("invalid shared sync shard") }
+    }
+
+    static func pendingShards(manifest: SharedLibraryManifest, remote: [String: SharedLibraryManifest]) -> [String: SharedLibraryManifest] {
+        var published: [String: SharedLibraryRecord] = [:]
+        for m in remote.values where m.actor == manifest.actor {
+            for (key, record) in m.records where published[key].map({ record.newer(than: $0) }) ?? true {
+                published[key] = record
+            }
+        }
+        var result: [String: SharedLibraryManifest] = [:]
+        for (key, record) in manifest.records {
+            if let previous = published[key], !record.newer(than: previous) { continue }
+            let name = shardName(actor: manifest.actor, key: key)
+            var shard = result[name] ?? remote[name] ?? SharedLibraryManifest(actor: manifest.actor)
+            shard.records[key] = record
+            result[name] = shard
+        }
+        return result
+    }
+
+    private static let sourceIdentity: Set<String> = ["origin", "bookUrl", "tocUrl"]
+    private static let sourceBound = sourceIdentity.union(["originName", "type", "variable", "charset", "latestChapterTitle", "latestChapterTime", "totalChapterNum", "durChapterIndex", "durChapterPos", "durChapterTitle", "durChapterTime", "originOrder"])
     /// Keep fields that only the other platform understands, while applying the
     /// fields actually edited here. The JSON numbers are kept as Foundation
     /// integers, not converted to floating-point timestamps/group IDs.
-    private static func overlay(_ value: String, before: String?, onto remote: String?) throws -> String {
+    private static func overlay(_ key: String, _ value: String, before: String?, onto remote: String?) throws -> String {
         guard let before, let remote,
               let old = try JSONSerialization.jsonObject(with: Data(before.utf8)) as? [String: Any],
               let local = try JSONSerialization.jsonObject(with: Data(value.utf8)) as? [String: Any],
               var result = try JSONSerialization.jsonObject(with: Data(remote.utf8)) as? [String: Any] else { return value }
+        let isBook = key.hasPrefix("book:")
+        let localChangedSource = isBook && sourceIdentity.contains { (old[$0] as? NSObject) != (local[$0] as? NSObject) }
+        let remoteChangedSource = isBook && sourceIdentity.contains { (old[$0] as? NSObject) != (result[$0] as? NSObject) }
         for field in Set(old.keys).union(local.keys) {
+            if isBook && sourceBound.contains(field) && (localChangedSource || remoteChangedSource) {
+                if localChangedSource { result[field] = local[field] }
+                continue
+            }
             let previous = old[field] as? NSObject
             let current = local[field] as? NSObject
             if previous == current { continue }
@@ -98,7 +150,7 @@ public enum SharedLibrarySync {
             let edited = state.initialized ? value != state.baseline[key] : value != nil && winners[key] == nil
             guard edited else { continue }
             clock += 1
-            let payload = try value.map { try overlay($0, before: state.baseline[key], onto: winners[key]?.value) }
+            let payload = try value.map { try overlay(key, $0, before: state.baseline[key], onto: winners[key]?.value) }
             let record = SharedLibraryRecord(clock: clock, actor: state.manifest.actor,
                                               deleted: value == nil, value: payload)
             next.manifest.records[key] = record
